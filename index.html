@@ -73,7 +73,7 @@ async function open(){
 $('connect').onclick=async()=>{
  if(!navigator.bluetooth){status('Открой эту страницу в Bluefy');return}
  try{
-  device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'GATT--DEMO'},{services:[0x2022]}],optionalServices:[0xFFF0]});
+  device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xFFF0,0x2022]});
   device.addEventListener('gattserverdisconnected',()=>{ch=null;stop();status('Отключено. Нажми «Подключить»')});
   await open();
  }catch(e){status('Не получилось: '+e.message)}
