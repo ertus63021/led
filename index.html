@@ -1,146 +1,291 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Моя лента</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#14151c;color:#eee;font:16px -apple-system,system-ui,sans-serif;padding:16px;max-width:480px;margin:auto}
-h2{font-size:15px;color:#999;margin:0 0 10px}
-section{background:#1e2029;border-radius:16px;padding:14px;margin-bottom:12px}
-button,select{font:inherit;color:#eee;background:#30333f;border:0;border-radius:10px;padding:12px;width:100%}
-button.on{background:#3d6bff}
-.row{display:flex;gap:8px;margin-bottom:8px}
-input[type=range]{width:100%;margin:6px 0 14px}
-input[type=color]{width:56px;height:48px;border:0;background:none;padding:0}
-#colors{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-#status{text-align:center;color:#999;margin:8px 0 12px}
-</style></head><body>
-<button id="connect" class="on">Подключить ленту</button>
-<div id="status">Не подключено</div>
-<section>
- <div class="row"><button id="on">Включить</button><button id="off">Выключить</button></div>
- <label>Яркость<input id="bright" type="range" min="10" max="100" value="80"></label>
-</section>
-<section>
- <h2>МОИ ЦВЕТА (нажми на кружок, чтобы изменить)</h2>
- <div id="colors"></div>
- <div class="row"><button id="add">+ цвет</button><button id="del">− цвет</button></div>
- <label>Скорость: <span id="speedText"></span><input id="speed" type="range" min="1" max="100" value="40"></label>
- <div class="row"><button data-mode="fade">Плавно</button><button data-mode="jump">Резко</button><button data-mode="blink">Вспышки</button></div>
- <div class="row"><button id="stop">Стоп</button></div>
-</section>
-<section>
- <h2>БЕГУЩИЕ ЭФФЕКТЫ ЛЕНТЫ (работают и после выхода)</h2>
- <select id="effect"></select>
- <label>Скорость<input id="fxSpeed" type="range" min="1" max="100" value="50"></label>
- <div class="row"><button id="fx">Запустить эффект</button><button id="rev">Направление ⇄</button></div>
-</section>
-<script>
-const $=id=>document.getElementById(id);
-const store={get(){try{return JSON.parse(localStorage.getItem('led'))}catch(e){return null}},
- set(v){try{localStorage.setItem('led',JSON.stringify(v))}catch(e){}}};
-const state=Object.assign({colors:['#ff0000','#ffffff','#00ff40','#0080ff'],speed:40,bright:80,fxSpeed:50,effect:'2'},store.get()||{});
-let device,ch,mode=null,timer,step=0,reversed=false,queue=Promise.resolve();
-const status=t=>$('status').textContent=t;
-const save=()=>store.set(state);
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Моя лента</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #14151c; color: #eee; font: 16px -apple-system, system-ui, sans-serif; padding: 14px; }
+    h2 { font-size: 15px; color: #999; margin: 0 0 10px; }
+    section { background: #1e2029; border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    button, select { font: inherit; color: #eee; background: #30333f; border: 0; border-radius: 10px; padding: 10px 14px; }
+    button.on { background: #3d6bff; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: center; }
+    input[type=range] { width: 100%; margin: 6px 0; }
+    input[type=color] { width: 56px; height: 40px; border: 0; background: none; padding: 0; }
+    #colors { display: flex; flex-wrap: wrap; gap: 8px; }
+    .swatch { width: 48px; height: 48px; border-radius: 50%; border: 2px solid #fff3; cursor: pointer; }
+    #status { text-align: center; color: #999; margin: 8px 0 12px; }
+    #connect { width: 100%; height: 48px; background: #3d6bff; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <button id="connect" type="button">Подключить ленту</button>
+  <div id="status">Не подключено</div>
 
-// Frame: BC <op> <len> <args> 55
-function send(op,args){
- const data=new Uint8Array([0xBC,op,args.length,...args,0x55]);
- queue=queue.then(async()=>{
-  if(!ch){status('Сначала подключи ленту');return}
-  if(ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(data); else await ch.writeValue(data);
- }).catch(e=>status('Ошибка: '+e.message));
- return queue;
-}
-const u16=v=>[v>>8&255,v&255];
-function color([r,g,b]){
- const max=Math.max(r,g,b),d=max-Math.min(r,g,b);let h=0;
- if(d){h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;h=(h*60+360)%360}
- return send(0x04,[...u16(Math.round(h)),...u16(max?Math.round(d/max*1000):0),0,0]);
-}
-const brightness=p=>send(0x05,[...u16(Math.round(p/100*1024)),0,0,0,0]);
-const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  <section>
+    <div class="row">
+      <button id="on" type="button">Включить</button>
+      <button id="off" type="button">Выключить</button>
+    </div>
+    <label for="bright">Яркость</label>
+    <input id="bright" type="range" min="0" max="100" value="80">
+  </section>
 
-async function open(){
- status('Подключаюсь…');
- const server=await device.gatt.connect();
- const service=await server.getPrimaryService(0xFFF0);
- ch=await service.getCharacteristic(0xFFF3);
- status('Подключено: '+device.name);
- await brightness(state.bright);
-}
-$('connect').onclick=async()=>{
- if(!navigator.bluetooth){status('Открой эту страницу в Bluefy');return}
- try{
-  device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xFFF0,0x2022]});
-  device.addEventListener('gattserverdisconnected',()=>{ch=null;stop();status('Отключено. Нажми «Подключить»')});
-  await open();
- }catch(e){status('Не получилось: '+e.message)}
-};
+  <section>
+    <h2>МОИ ЦВЕТА (нажми на кружок, чтобы изменить)</h2>
+    <div id="colors"></div>
+    <div class="row" style="margin-top:10px;">
+      <button id="add" type="button">+ цвет</button>
+      <button id="del" type="button">— цвет</button>
+    </div>
+    <label for="speed">Скорость: <span id="speedText">1.6 с на цвет</span></label>
+    <input id="speed" type="range" min="2" max="100" value="16">
+    <div class="row">
+      <button id="mode-fade" type="button">Плавно</button>
+      <button id="mode-step" type="button">Резко</button>
+      <button id="mode-blink" type="button">Вспышки</button>
+      <button id="stop" type="button">Стоп</button>
+    </div>
+  </section>
 
-function stop(){mode=null;clearTimeout(timer);document.querySelectorAll('[data-mode]').forEach(b=>b.classList.remove('on'))}
-// speed 1..100 -> 6 s .. 0.2 s per colour (exponential)
-const period=()=>6000*Math.pow(200/6000,(state.speed-1)/99);
-let t0=0,lastIndex=-1,dark=false;
-async function tick(run){
- if(run!==timer.run)return;
- const list=state.colors.map(rgb),p=period();
- step+=(performance.now()-t0)/p;t0=performance.now();
- const i=Math.floor(step)%list.length,a=list[i],b=list[(i+1)%list.length],k=step%1;
- let wait=Math.min(100,p/4);
- if(mode==='fade') await color(a.map((v,n)=>v+(b[n]-v)*k));
- else if(mode==='jump'){if(i!==lastIndex){lastIndex=i;await color(a)}}
- else{ // blink: colour, then dark, within one period
-  const off=k>0.5;
-  if(i!==lastIndex||off!==dark){
-   if(off) await brightness(0); else {await color(a);await brightness(state.bright)}
-   lastIndex=i;dark=off;
-  }
- }
- if(run===timer.run) timer.id=setTimeout(()=>tick(run),wait);
-}
-let runs=0;
-function start(m){
- if(!ch){status('Сначала подключи ленту');return}
- halt();mode=m;step=0;lastIndex=-1;dark=false;t0=performance.now();
- document.querySelector(`[data-mode=${m}]`).classList.add('on');
- brightness(state.bright);
- timer={run:++runs};tick(runs);
- navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});
-}
-function halt(){
- const wasBlink=mode==='blink';
- if(timer){clearTimeout(timer.id);timer.run=0}
- mode=null;document.querySelectorAll('[data-mode]').forEach(b=>b.classList.remove('on'));
- if(wasBlink)brightness(state.bright);
-}
-stop=halt;
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>start(b.dataset.mode));
-$('stop').onclick=halt;
-$('on').onclick=()=>send(0x01,[1]);
-$('off').onclick=()=>{halt();send(0x01,[0])};
+  <section>
+    <h2>БЕГУЩИЕ ЭФФЕКТЫ ЛЕНТЫ (работают и после выхода)</h2>
+    <select id="effect"></select>
+    <label for="fxSpeed">Скорость эффекта</label>
+    <input id="fxSpeed" type="range" min="1" max="100" value="50">
+    <div class="row" style="margin-top:8px;">
+      <button id="fx" type="button">Запустить эффект</button>
+      <button id="rev" type="button">Направление ⇄</button>
+    </div>
+  </section>
 
-function draw(){
- $('colors').replaceChildren(...state.colors.map((c,i)=>{
-  const el=document.createElement('input');el.type='color';el.value=c;
-  el.oninput=()=>{state.colors[i]=el.value;save();if(!mode&&ch)color(rgb(el.value))};
-  return el}));
-}
-$('add').onclick=()=>{if(state.colors.length<10){state.colors.push('#ff00ff');save();draw()}};
-$('del').onclick=()=>{if(state.colors.length>1){state.colors.pop();save();draw()}};
-const speedText=()=>$('speedText').textContent=(period()/1000).toFixed(1)+' с на цвет';
-for(const id of ['bright','speed','fxSpeed'])$(id).value=state[id];
-$('speed').oninput=e=>{state.speed=+e.target.value;save();speedText()};
-$('bright').onchange=e=>{state.bright=+e.target.value;save();brightness(state.bright)};
-const effects=[[1,'Авто (все по кругу)'],[2,'Симфония'],[10,'Радужный градиент'],[29,'Разноцветная кисть'],[30,'Кисть красный-зелёный-синий'],[35,'Открытие/закрытие: радуга'],[45,'Дыхание: радуга'],[55,'Поток: радуга'],[58,'Поток: красный-зелёный'],[60,'Поток: жёлтый-синий'],[62,'Поток: синий-фиолетовый'],[76,'Шлейф: радуга'],[91,'Бег: радуга']];
-effects.push(...[[38, "Открытие/закрытие: красный"], [39, "Открытие/закрытие: зелёный"], [40, "Открытие/закрытие: синий"], [41, "Открытие/закрытие: жёлтый"], [42, "Открытие/закрытие: голубой"], [43, "Открытие/закрытие: фиолетовый"], [44, "Открытие/закрытие: белый"], [48, "Дыхание: красный"], [49, "Дыхание: зелёный"], [50, "Дыхание: синий"], [51, "Дыхание: голубой"], [52, "Дыхание: жёлтый"], [53, "Дыхание: фиолетовый"], [54, "Дыхание: белый"], [77, "Шлейф: красный"], [78, "Шлейф: зелёный"], [79, "Шлейф: синий"], [80, "Шлейф: жёлтый"], [81, "Шлейф: голубой"], [82, "Шлейф: фиолетовый"], [83, "Шлейф: белый"], [84, "Бег: красный"], [85, "Бег: зелёный"], [86, "Бег: синий"], [87, "Бег: жёлтый"], [88, "Бег: голубой"], [89, "Бег: фиолетовый"], [90, "Бег: белый"], [16, "Погоня (скрытый): красный"], [17, "Погоня (скрытый): зелёный"], [18, "Погоня (скрытый): синий"], [19, "Погоня (скрытый): жёлтый"], [20, "Погоня (скрытый): голубой"], [21, "Погоня (скрытый): фиолетовый"], [22, "Погоня (скрытый): белый"], [64, "Белый с цветом (скрытый): красный"], [65, "Белый с цветом (скрытый): зелёный"], [66, "Белый с цветом (скрытый): синий"], [67, "Белый с цветом (скрытый): жёлтый"], [68, "Белый с цветом (скрытый): голубой"], [69, "Белый с цветом (скрытый): фиолетовый"], [70, "Цвет с белым (скрытый): красный"], [71, "Цвет с белым (скрытый): зелёный"], [72, "Цвет с белым (скрытый): синий"], [73, "Цвет с белым (скрытый): жёлтый"], [74, "Цвет с белым (скрытый): голубой"], [75, "Цвет с белым (скрытый): фиолетовый"]].filter(([v])=>!effects.some(e=>e[0]===v)));
-$('effect').append(...effects.map(([v,n])=>new Option(n,v)));
-$('effect').value=state.effect;
-const runFx=async()=>{halt();await send(0x06,u16(+state.effect));await send(0x08,[state.fxSpeed])};
-$('effect').onchange=e=>{state.effect=e.target.value;save();runFx()};
-$('fx').onclick=runFx;
-$('fxSpeed').onchange=e=>{state.fxSpeed=+e.target.value;save();send(0x08,[state.fxSpeed])};
-$('rev').onclick=()=>{reversed=!reversed;send(0x07,[reversed?1:0])};
-draw();speedText();
-</script></body></html>
+  <script>
+    const SERVICE_UUIDS = [
+      '0000fff0-0000-1000-8000-00805f9b34fb',
+      '00002022-0000-1000-8000-00805f9b34fb'
+    ];
+    const CHAR_UUIDS = [
+      '0000fff3-0000-1000-8000-00805f9b34fb',
+      '0000fff1-0000-1000-8000-00805f9b34fb'
+    ];
+
+    const $ = (id) => document.getElementById(id);
+    const state = JSON.parse(localStorage.getItem('led_state') || 'null') || {
+      colors: ['#ff2a2a', '#ffffff', '#22d55b', '#2b7fff'],
+      bright: 80,
+      speed: 16,
+      mode: 'fade',
+      effect: 1,
+      fxSpeed: 50,
+      reversed: false
+    };
+
+    let device = null;
+    let characteristic = null;
+    let timer = null;
+    let stepIndex = 0;
+
+    function save() {
+      localStorage.setItem('led_state', JSON.stringify(state));
+    }
+
+    function setStatus(text) {
+      $('status').textContent = text;
+    }
+
+    function hexToRgb(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+
+    async function send(bytes) {
+      if (!characteristic) return;
+      const data = new Uint8Array(bytes);
+      if (characteristic.writeValueWithoutResponse) {
+        await characteristic.writeValueWithoutResponse(data);
+      } else {
+        await characteristic.writeValue(data);
+      }
+    }
+
+    async function connectBle() {
+      try {
+        setStatus('Поиск устройства...');
+        device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: SERVICE_UUIDS
+        });
+
+        device.addEventListener('gattserverdisconnected', () => {
+          characteristic = null;
+          setStatus('Отключено');
+        });
+
+        setStatus('Подключение...');
+        const server = await device.gatt.connect();
+
+        let service = null;
+        for (const uuid of SERVICE_UUIDS) {
+          try {
+            service = await server.getPrimaryService(uuid);
+            break;
+          } catch (_) {}
+        }
+        if (!service) {
+          throw new Error('Сервис FFF0/2022 не найден');
+        }
+
+        for (const uuid of CHAR_UUIDS) {
+          try {
+            characteristic = await service.getCharacteristic(uuid);
+            break;
+          } catch (_) {}
+        }
+        if (!characteristic) {
+          const chars = await service.getCharacteristics();
+          characteristic = chars[0] || null;
+        }
+        if (!characteristic) {
+          throw new Error('Характеристика не найдена');
+        }
+
+        setStatus('Подключено: ' + (device.name || 'BLE-лента'));
+      } catch (err) {
+        setStatus('Не получилось: ' + (err && err.message ? err.message : String(err)));
+      }
+    }
+
+    function renderColors() {
+      const box = $('colors');
+      box.innerHTML = '';
+      state.colors.forEach((hex, idx) => {
+        const input = document.createElement('input');
+        input.type = 'color';
+        input.className = 'swatch';
+        input.value = hex;
+        input.oninput = async () => {
+          state.colors[idx] = input.value;
+          save();
+          const [r, g, b] = hexToRgb(input.value);
+          await send([0x56, r, g, b, 0x00, 0xf0, 0xaa]);
+        };
+        box.appendChild(input);
+      });
+    }
+
+    function updateSpeedText() {
+      $('speedText').textContent = (state.speed / 10).toFixed(1) + ' с на цвет';
+    }
+
+    function stopLoop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function startLoop() {
+      stopLoop();
+      const intervalMs = Math.max(150, state.speed * 100);
+      timer = setInterval(async () => {
+        if (!state.colors.length) return;
+        const hex = state.colors[stepIndex % state.colors.length];
+        stepIndex++;
+        const [r, g, b] = hexToRgb(hex);
+        const factor = state.bright / 100;
+        await send([
+          0x56,
+          Math.round(r * factor),
+          Math.round(g * factor),
+          Math.round(b * factor),
+          0x00,
+          0xf0,
+          0xaa
+        ]);
+      }, intervalMs);
+    }
+
+    const effects = [
+      [1, 'Авто (все по кругу)'],
+      [2, 'Симфония'],
+      [10, 'Радужный градиент'],
+      [29, 'Погоня'],
+      [38, 'Открытие/закрытие: красный'],
+      [39, 'Открытие/закрытие: зелёный'],
+      [40, 'Открытие/закрытие: синий'],
+      [41, 'Открытие/закрытие: жёлтый'],
+      [42, 'Открытие/закрытие: голубой'],
+      [43, 'Открытие/закрытие: фиолетовый'],
+      [44, 'Открытие/закрытие: белый']
+    ];
+
+    effects.forEach(([id, label]) => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = label;
+      $('effect').appendChild(opt);
+    });
+
+    $('connect').onclick = connectBle;
+    $('on').onclick = () => send([0xcc, 0x23, 0x33]).catch(() => {});
+    $('off').onclick = () => send([0xcc, 0x24, 0x33]).catch(() => {});
+
+    $('bright').value = state.bright;
+    $('bright').oninput = (e) => {
+      state.bright = Number(e.target.value);
+      save();
+    };
+
+    $('speed').value = state.speed;
+    updateSpeedText();
+    $('speed').oninput = (e) => {
+      state.speed = Number(e.target.value);
+      updateSpeedText();
+      save();
+      if (timer) startLoop();
+    };
+
+    $('add').onclick = () => {
+      if (state.colors.length < 10) {
+        state.colors.push('#ff00aa');
+        save();
+        renderColors();
+      }
+    };
+
+    $('del').onclick = () => {
+      if (state.colors.length > 1) {
+        state.colors.pop();
+        save();
+        renderColors();
+      }
+    };
+
+    $('mode-fade').onclick = () => { state.mode = 'fade'; save(); startLoop(); };
+    $('mode-step').onclick = () => { state.mode = 'step'; save(); startLoop(); };
+    $('mode-blink').onclick = () => { state.mode = 'blink'; save(); startLoop(); };
+    $('stop').onclick = () => { stopLoop(); };
+
+    $('effect').value = state.effect;
+    $('effect').onchange = (e) => { state.effect = Number(e.target.value); save(); };
+
+    $('fxSpeed').value = state.fxSpeed;
+    $('fxSpeed').oninput = (e) => { state.fxSpeed = Number(e.target.value); save(); };
+
+    $('fx').onclick = () => {
+      const speedByte = Math.max(1, Math.min(31, Math.round((101 - state.fxSpeed) / 3.2)));
+      send([0xbb, state.effect, speedByte, 0x44]).catch(() => {});
+    };
+
+    $('rev').onclick = () => {
+      state.reversed = !state.reversed;
+      save();
+      send([0xbb, state.effect, state.reversed ? 1 : 0, 0x44]).catch(() => {});
+    };
+
+    renderColors();
+  </script>
+</body>
+</html>
